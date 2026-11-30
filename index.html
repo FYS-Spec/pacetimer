@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6f1">
+  <meta name="description" content="根据距离与配速实时计算跑步总用时，并预测常用分段距离的完赛时间。">
+  <meta name="application-name" content="Pacetimer">
+  <title>Pacetimer</title>
+
+  <style>
+    /* ============================================================
+       设计变量：想换主色时，只需修改这几项
+       ============================================================ */
+    :root {
+      --bg: #f4f6f1;
+      --surface: rgba(255, 255, 255, 0.92);
+      --ink: #14251c;
+      --muted: #68786f;
+      --line: #e2ebe3;
+      --accent: #169d68;
+      --accent-dark: #0a6c46;
+      --accent-soft: #e9f7ef;
+      --lime: #d8f58e;
+      --error: #c5473c;
+      --error-soft: #fff7f5;
+      --summary: #0b3e2b;
+      --summary-muted: #bbd8c8;
+      --radius-lg: 26px;
+      --radius-md: 17px;
+      --shadow-card: 0 22px 50px -32px rgba(16, 58, 38, 0.42);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      color-scheme: light;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 100% 0%, rgba(216, 245, 142, 0.52), transparent 28rem),
+        radial-gradient(circle at 0% 36%, rgba(22, 157, 104, 0.09), transparent 26rem),
+        var(--bg);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    button {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app {
+      width: min(100%, 480px);
+      margin: 0 auto;
+      padding:
+        max(24px, env(safe-area-inset-top))
+        16px
+        max(30px, calc(22px + env(safe-area-inset-bottom)));
+    }
+
+    /* ============================================================
+       页头
+       ============================================================ */
+    .hero {
+      position: relative;
+      padding: 4px 6px 22px;
+      overflow: hidden;
+    }
+
+    /* 右上角的田径场跑道装饰 */
+    .hero::after {
+      content: "";
+      position: absolute;
+      top: -76px;
+      right: -92px;
+      z-index: 0;
+      width: 210px;
+      height: 210px;
+      border: 26px solid rgba(22, 157, 104, 0.07);
+      border-radius: 50%;
+      box-shadow: 0 0 0 28px rgba(22, 157, 104, 0.035);
+      pointer-events: none;
+    }
+
+    .hero > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--accent-dark);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      place-items: center;
+      border-radius: 50%;
+      color: #f7fff9;
+      background: var(--accent-dark);
+      box-shadow: 0 8px 18px -10px rgba(10, 108, 70, 0.9);
+    }
+
+    .brand-mark svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2.2;
+    }
+
+    h1 {
+      margin: 18px 0 10px;
+      font-size: clamp(36px, 10.5vw, 46px);
+      font-weight: 800;
+      letter-spacing: -0.055em;
+      line-height: 1.06;
+      text-wrap: balance;
+    }
+
+    h1 .accent {
+      color: var(--accent-dark);
+    }
+
+    .hero-copy {
+      max-width: 34em;
+      margin: 0;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+
+    /* ============================================================
+       输入卡片
+       ============================================================ */
+    .input-panel {
+      padding: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-card), inset 0 1px 0 #fff;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .field + .field {
+      margin-top: 17px;
+      padding-top: 17px;
+      border-top: 1px dashed var(--line);
+    }
+
+    .field-label {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 9px;
+      font-size: 14px;
+      font-weight: 750;
+    }
+
+    .label-meta {
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+
+    .input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 64px;
+      padding: 0 17px;
+      border: 1.5px solid transparent;
+      border-radius: var(--radius-md);
+      background: #f1f6f1;
+      transition:
+        border-color 160ms ease,
+        background-color 160ms ease,
+        box-shadow 160ms ease;
+    }
+
+    .input-wrap:focus-within {
+      border-color: var(--accent);
+      background: #fff;
+      box-shadow: 0 0 0 4px rgba(22, 157, 104, 0.12);
+    }
+
+    /* 校验失败时同步标红输入框，避免只靠文字提示 */
+    .field.has-error .input-wrap {
+      border-color: var(--error);
+      background: var(--error-soft);
+      box-shadow: none;
+    }
+
+    .input-wrap input {
+      flex: 1;
+      min-width: 0;
+      padding: 14px 0;
+      border: 0;
+      outline: 0;
+      color: var(--ink);
+      background: transparent;
+      font-size: 29px;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    .input-wrap input::placeholder {
+      color: #a3b0a8;
+      font-weight: 500;
+    }
+
+    .unit {
+      flex: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .field-hint,
+    .field-error {
+      margin: 7px 3px 0;
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .field-hint {
+      color: var(--muted);
+    }
+
+    .field-error {
+      display: none;
+      color: var(--error);
+      font-weight: 650;
+    }
+
+    .field.has-error .field-hint {
+      display: none;
+    }
+
+    .field.has-error .field-error {
+      display: block;
+    }
+
+    /* 常用配速快捷按钮：手机上免去输入冒号的麻烦 */
+    .quick-paces {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      margin-top: 11px;
+    }
+
+    .quick-label {
+      margin-right: 2px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .quick-paces button {
+      min-height: 34px;
+      padding: 6px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: #486356;
+      background: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition:
+        color 140ms ease,
+        border-color 140ms ease,
+        background-color 140ms ease,
+        transform 140ms ease;
+    }
+
+    .quick-paces button:hover {
+      border-color: #b9d8c6;
+      color: var(--accent-dark);
+      background: var(--accent-soft);
+    }
+
+    .quick-paces button:active {
+      transform: scale(0.96);
+    }
+
+    .quick-paces button.is-active {
+      border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+    }
+
+    .quick-paces button:focus-visible,
+    .summary-card:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    /* ============================================================
+       总用时卡片
+       ============================================================ */
+    .summary-card {
+      position: relative;
+      margin-top: 16px;
+      padding: 20px 21px 19px;
+      overflow: hidden;
+      border-radius: var(--radius-lg);
+      color: #f6fff9;
+      background:
+        radial-gradient(circle at 88% 5%, rgba(216, 245, 142, 0.24), transparent 42%),
+        linear-gradient(135deg, #092d20 0%, #0b4c34 58%, #0d6544 100%);
+      box-shadow: 0 24px 42px -28px rgba(6, 62, 40, 0.9);
+    }
+
+    /* 右下角跑道弧线，纯装饰 */
+    .summary-card::after {
+      content: "";
+      position: absolute;
+      right: -54px;
+      bottom: -92px;
+      width: 190px;
+      height: 190px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 22px rgba(255, 255, 255, 0.045),
+        0 0 0 46px rgba(255, 255, 255, 0.025);
+      pointer-events: none;
+    }
+
+    .summary-card > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .summary-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .summary-label {
+      color: var(--summary-muted);
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.05em;
+    }
+
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      color: #dff7e8;
+      background: rgba(255, 255, 255, 0.07);
+      font-size: 10px;
+      font-weight: 650;
+    }
+
+    .live-badge::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 0 3px rgba(216, 245, 142, 0.13);
+    }
+
+    .total-time {
+      display: block;
+      margin: 5px 0 13px;
+      color: #fff;
+      font-size: clamp(50px, 16vw, 64px);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.06em;
+      line-height: 1.05;
+    }
+
+    .total-time.is-empty {
+      color: rgba(255, 255, 255, 0.45);
+      letter-spacing: 0.02em;
+    }
+
+    .summary-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      color: var(--summary-muted);
+      font-size: 11.5px;
+      line-height: 1.6;
+    }
+
+    .summary-meta strong {
+      color: #effff5;
+      font-weight: 650;
+    }
+
+    /* ============================================================
+       结果表格
+       ============================================================ */
+    .results-card {
+      margin-top: 16px;
+      padding: 20px 18px 13px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-card), inset 0 1px 0 #fff;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .results-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 0 3px 12px;
+    }
+
+    .section-kicker {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--accent-dark);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .model-badge {
+      padding: 6px 9px;
+      border: 1px solid #dcebe0;
+      border-radius: 8px;
+      color: #547061;
+      background: #f7fbf8;
+      font-size: 10px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    thead th {
+      padding: 7px 4px 9px;
+      border-bottom: 1px solid var(--line);
+      color: #8a998f;
+      font-size: 10px;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      text-align: left;
+    }
+
+    thead th:last-child {
+      text-align: right;
+    }
+
+    tbody th,
+    tbody td {
+      padding: 12px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    tbody th {
+      text-align: left;
+      font-weight: 650;
+    }
+
+    tbody tr:last-child th,
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .split-name {
+      display: block;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .split-detail {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+
+    .time-cell {
+      color: #263c30;
+      font-size: 15.5px;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    /* 最后一行：总距离 + 总用时 */
+    .total-row th,
+    .total-row td {
+      padding-top: 13px;
+      padding-bottom: 13px;
+      background: var(--accent-soft);
+    }
+
+    .total-row th {
+      padding-left: 10px;
+      border-radius: 12px 0 0 12px;
+    }
+
+    .total-row td {
+      padding-right: 10px;
+      border-radius: 0 12px 12px 0;
+      color: var(--accent-dark);
+      font-size: 17px;
+    }
+
+    .total-row .split-name {
+      color: var(--accent-dark);
+      font-weight: 800;
+    }
+
+    .total-row .split-detail {
+      color: #638372;
+    }
+
+    .results-note {
+      display: flex;
+      gap: 7px;
+      margin: 13px 4px 3px;
+      color: #819087;
+      font-size: 10.5px;
+      line-height: 1.6;
+    }
+
+    .note-mark {
+      display: grid;
+      flex: none;
+      width: 14px;
+      height: 14px;
+      margin-top: 1px;
+      place-items: center;
+      border: 1px solid #c9d8ce;
+      border-radius: 50%;
+      color: #6e8176;
+      font-size: 8px;
+      font-weight: 800;
+    }
+
+    .page-footer {
+      padding: 22px 0 2px;
+      color: #93a097;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-align: center;
+    }
+
+    /* 屏幕阅读器专用文本 */
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* 入场动画：尊重系统的“减少动态效果”设置 */
+    @keyframes card-rise {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .hero,
+    .input-panel,
+    .summary-card,
+    .results-card {
+      animation: card-rise 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .input-panel { animation-delay: 50ms; }
+    .summary-card { animation-delay: 100ms; }
+    .results-card { animation-delay: 150ms; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* 小屏手机：压缩留白，但保留足够大的点击区域 */
+    @media (max-width: 360px) {
+      .app {
+        padding-right: 12px;
+        padding-left: 12px;
+      }
+
+      .input-panel,
+      .results-card {
+        padding-right: 15px;
+        padding-left: 15px;
+      }
+
+      .input-wrap input {
+        font-size: 26px;
+      }
+
+      .summary-card {
+        padding-right: 18px;
+        padding-left: 18px;
+      }
+    }
+
+    /* 大屏浏览时，给手机优先的页面一点更舒服的外边距 */
+    @media (min-width: 560px) {
+      .app {
+        padding-top: 40px;
+        padding-bottom: 40px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <header class="hero">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M5 19 19 5M9 5h10v10"></path>
+          </svg>
+        </span>
+        <span>PACETIMER</span>
+      </div>
+      <h1>跑步配速<br><span class="accent">分段计算器</span></h1>
+      <p class="hero-copy">输入距离与配速，实时估算每一段的完赛用时。</p>
+    </header>
+
+    <main>
+      <!-- 输入区：两个字段均监听 input 事件，实现实时计算 -->
+      <section class="input-panel" aria-label="计算参数">
+        <div class="field" id="distanceField">
+          <label class="field-label" for="distanceInput">
+            <span>距离</span>
+            <span class="label-meta">单位：米</span>
+          </label>
+          <div class="input-wrap">
+            <input
+              id="distanceInput"
+              name="distance"
+              type="text"
+              inputmode="decimal"
+              enterkeyhint="done"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="例如 5000"
+              aria-describedby="distanceHint distanceError"
+            >
+            <span class="unit" aria-hidden="true">米</span>
+          </div>
+          <p class="field-hint" id="distanceHint">支持小数，例如 42195 或 5000</p>
+          <p class="field-error" id="distanceError" role="alert"></p>
+        </div>
+
+        <div class="field" id="paceField">
+          <label class="field-label" for="paceInput">
+            <span>配速</span>
+            <span class="label-meta">分:秒 / 公里 · ≤ 10:00</span>
+          </label>
+          <div class="input-wrap">
+            <input
+              id="paceInput"
+              name="pace"
+              type="text"
+              enterkeyhint="done"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="5:00 或 500"
+              aria-describedby="paceHint paceError"
+            >
+            <span class="unit" aria-hidden="true">/ 公里</span>
+          </div>
+          <p class="field-hint" id="paceHint">支持 5:00、500、5 三种写法；秒数 00–59</p>
+          <p class="field-error" id="paceError" role="alert"></p>
+
+          <!-- 快捷配速：点击后会自动填入上方输入框 -->
+          <div class="quick-paces" aria-label="常用配速">
+            <span class="quick-label">常用</span>
+            <button type="button" data-pace="3:00">3:00</button>
+            <button type="button" data-pace="3:30">3:30</button>
+            <button type="button" data-pace="4:00">4:00</button>
+            <button type="button" data-pace="4:30">4:30</button>
+            <button type="button" data-pace="5:00">5:00</button>
+            <button type="button" data-pace="5:30">5:30</button>
+            <button type="button" data-pace="6:00">6:00</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 总用时汇总，屏幕阅读器会播报实时变化 -->
+      <section class="summary-card" aria-label="总用时汇总">
+        <div class="summary-top">
+          <span class="summary-label">总用时</span>
+          <span class="live-badge">实时</span>
+        </div>
+        <output class="total-time is-empty" id="totalTime" aria-live="polite">--:--</output>
+        <div class="summary-meta">
+          <span>总距离 <strong id="summaryDistance">—</strong></span>
+          <span>配速 <strong id="summaryPace">—</strong></span>
+        </div>
+      </section>
+
+      <section class="results-card" aria-labelledby="resultsTitle">
+        <div class="results-head">
+          <div>
+            <span class="section-kicker">SPLITS</span>
+            <h2 id="resultsTitle">分段预测</h2>
+          </div>
+          <span class="model-badge">匀速模型</span>
+        </div>
+
+        <table>
+          <caption class="sr-only">按当前配速预测各标准距离的用时，最后一行是总距离与总用时</caption>
+          <thead>
+            <tr>
+              <th scope="col">分段距离</th>
+              <th scope="col">预测用时</th>
+            </tr>
+          </thead>
+          <tbody id="splitsBody">
+            <!-- 表格行由 JavaScript 根据标准距离自动生成 -->
+          </tbody>
+        </table>
+
+        <p class="results-note">
+          <span class="note-mark" aria-hidden="true">i</span>
+          <span>按所选配速匀速计算；100/200/400 米精确到 0.1 秒。结果未计入起跑、坡度、补给和体能变化，仅供训练参考。</span>
+        </p>
+      </section>
+    </main>
+
+    <footer class="page-footer">PACETIMER · PACE CALCULATOR</footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ==========================================================
+         1. 数据与常量
+         ========================================================== */
+
+      // 需要预测的标准距离（单位：米）
+      const SPLIT_DISTANCES = [
+        { label: '100 米', meters: 100 },
+        { label: '200 米', meters: 200 },
+        { label: '400 米', meters: 400 },
+        { label: '600 米', meters: 600 },
+        { label: '800 米', meters: 800 },
+        { label: '1,000 米', meters: 1000 },
+        { label: '1,500 米', meters: 1500 },
+        { label: '3,000 米', meters: 3000 },
+        { label: '5,000 米', meters: 5000 },
+        { label: '10,000 米', meters: 10000 },
+        { label: '半程马拉松', detail: '21.0975 公里', meters: 21097.5 },
+        { label: '全程马拉松', detail: '42.195 公里', meters: 42195 }
+      ];
+
+      // 100/200/400 米额外显示到 0.1 秒；其余距离保留到整秒
+      const TENTH_SECOND_DISTANCES = new Set([100, 200, 400]);
+
+      // 配速上限：10:00/公里（含）
+      const MAX_PACE_SECONDS = 10 * 60;
+
+      // 页面元素集中缓存，方便后续修改 id 时统一处理
+      const elements = {
+        distance: document.getElementById('distanceInput'),
+        pace: document.getElementById('paceInput'),
+        distanceField: document.getElementById('distanceField'),
+        paceField: document.getElementById('paceField'),
+        distanceError: document.getElementById('distanceError'),
+        paceError: document.getElementById('paceError'),
+        totalTime: document.getElementById('totalTime'),
+        summaryDistance: document.getElementById('summaryDistance'),
+        summaryPace: document.getElementById('summaryPace'),
+        splitsBody: document.getElementById('splitsBody'),
+        presetButtons: Array.from(document.querySelectorAll('[data-pace]'))
+      };
+
+      const meterFormatter = new Intl.NumberFormat('zh-CN', {
+        maximumFractionDigits: 2
+      });
+      const kilometerFormatter = new Intl.NumberFormat('zh-CN', {
+        maximumFractionDigits: 3
+      });
+
+      // 保存每个标准距离对应的用时单元格，避免每次输入都重建表格
+      const splitTimeCells = new Map();
+      let totalDistanceCell;
+      let totalTimeCell;
+
+      // 首次进入时输入框为空，只有用户操作过的字段才显示校验错误
+      const touched = {
+        distance: false,
+        pace: false
+      };
+
+      /* ==========================================================
+         2. 工具函数
+         ========================================================== */
+
+      // 数字补零：5 -> "05"
+      function pad2(value) {
+        return String(value).padStart(2, '0');
+      }
+
+      // 判断某个距离是否需要精确到 0.1 秒（同时用于表格行和总用时）
+      function needsTenthSecond(meters) {
+        return TENTH_SECOND_DISTANCES.has(meters);
+      }
+
+      // 把“十分之一秒”整数格式化成秒数：305 -> "30.5"，300 -> "30"
+      function formatTenths(totalTenths) {
+        const wholeSeconds = Math.floor(totalTenths / 10);
+        const decimal = totalTenths % 10;
+        return decimal > 0 ? `${wholeSeconds}.${decimal}` : String(wholeSeconds);
+      }
+
+      /**
+       * 用时格式化。
+       * - 不足 1 分钟：直接显示秒数，例如 30、29.5（不再写成 0:30）
+       * - 不足 1 小时：分:秒，例如 25:00
+       * - 达到或超过 1 小时：时:分:秒，例如 1:45:29
+       * precision 为 1 时保留 0.1 秒；整数秒会省略末尾的 .0。
+       */
+      function formatDuration(totalSeconds, precision = 0) {
+        if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
+          return '--:--';
+        }
+
+        // 0.1 秒精度：内部统一用“十分之一秒”做整数计算，避免浮点误差
+        if (precision === 1) {
+          const totalTenths = Math.round(totalSeconds * 10);
+
+          if (totalTenths < 600) {
+            return formatTenths(totalTenths);
+          }
+
+          const hours = Math.floor(totalTenths / 36000);
+          const minutes = Math.floor((totalTenths % 36000) / 600);
+          const secondsWhole = Math.floor((totalTenths % 600) / 10);
+          const decimal = totalTenths % 10;
+          const secondsText = pad2(secondsWhole) + (decimal > 0 ? `.${decimal}` : '');
+
+          return hours > 0
+            ? `${hours}:${pad2(minutes)}:${secondsText}`
+            : `${minutes}:${secondsText}`;
+        }
+
+        // 整秒精度
+        const roundedSeconds = Math.round(totalSeconds);
+
+        if (roundedSeconds < 60) {
+          return String(roundedSeconds);
+        }
+
+        const hours = Math.floor(roundedSeconds / 3600);
+        const minutes = Math.floor((roundedSeconds % 3600) / 60);
+        const remainingSeconds = roundedSeconds % 60;
+
+        if (hours > 0) {
+          return `${hours}:${pad2(minutes)}:${pad2(remainingSeconds)}`;
+        }
+        return `${minutes}:${pad2(remainingSeconds)}`;
+      }
+
+      // 总距离展示：超过 1 公里时自动换成公里
+      function formatDistanceSummary(meters) {
+        if (meters >= 1000) {
+          return `${kilometerFormatter.format(meters / 1000)} 公里`;
+        }
+        return `${meterFormatter.format(meters)} 米`;
+      }
+
+      // 表格中保留米的原始单位，便于核对
+      function formatMeters(meters) {
+        return `${meterFormatter.format(meters)} 米`;
+      }
+
+      /**
+       * 解析距离输入。
+       * 允许整数、小数、千位逗号和空格；返回统一的结果对象，避免抛异常。
+       */
+      function parseDistance(rawValue) {
+        const value = rawValue.trim();
+
+        if (!value) {
+          return { ok: false, message: '请输入距离，单位为米。' };
+        }
+
+        // 宽容处理用户输入的千位逗号或空格，如 "42,195"
+        const compact = value.replace(/[,，\s]/g, '');
+
+        // 只接受常规十进制写法，避免 "1e3" 等意外格式
+        if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(compact)) {
+          return { ok: false, message: '距离请输入大于 0 的数字，单位为米。' };
+        }
+
+        const meters = Number(compact);
+
+        if (!Number.isFinite(meters)) {
+          return { ok: false, message: '距离数值无效，请重新输入。' };
+        }
+        if (meters <= 0) {
+          return { ok: false, message: '距离必须大于 0 米。' };
+        }
+
+        return { ok: true, meters };
+      }
+
+      /**
+       * 解析配速输入，统一返回“分 + 秒”。
+       * 支持：
+       *   - 3:05 / 3：05 / 3:5（分:秒）
+       *   - 305（与 3:05 相同）
+       *   - 500（与 5:00 相同）
+       *   - 5（与 5:00 相同）
+       * 配速必须在 0:00 以上、10:00 以内（含 10:00）。
+       */
+      function parsePace(rawValue) {
+        const value = rawValue.trim();
+
+        if (!value) {
+          return { ok: false, message: '请输入配速，例如 5:00 或 500。' };
+        }
+
+        // 去掉空格，并把中文冒号统一成英文冒号，降低手机输入难度
+        const compact = value.replace(/\s+/g, '').replace(/[：﹕]/g, ':');
+        let minutes;
+        let seconds;
+
+        if (compact.includes(':')) {
+          const match = compact.match(/^(\d+):([0-5]?\d)$/);
+
+          if (!match) {
+            if (/^\d+:\d+$/.test(compact)) {
+              return { ok: false, message: '秒数需在 00–59 之间，例如 3:05。' };
+            }
+            return { ok: false, message: '配速格式不正确，请按 5:00、500 或 5 输入。' };
+          }
+
+          minutes = Number(match[1]);
+          seconds = Number(match[2]);
+        } else {
+          if (!/^\d+$/.test(compact)) {
+            return { ok: false, message: '配速格式不正确，请按 5:00、500 或 5 输入。' };
+          }
+
+          // 纯数字缩写：305 = 3:05，500 = 5:00，1000 = 10:00
+          if (compact.length <= 2) {
+            minutes = Number(compact);
+            seconds = 0;
+          } else if (compact.length <= 4) {
+            minutes = Number(compact.slice(0, -2));
+            seconds = Number(compact.slice(-2));
+          } else {
+            return { ok: false, message: '配速格式不正确，请输入 305 这类不超过 4 位的缩写。' };
+          }
+
+          if (seconds > 59) {
+            return { ok: false, message: '秒数需在 00–59 之间，例如 3:05。' };
+          }
+        }
+
+        const totalSeconds = minutes * 60 + seconds;
+
+        if (!Number.isSafeInteger(minutes) || !Number.isSafeInteger(totalSeconds)) {
+          return { ok: false, message: '配速数值过大，请检查后重新输入。' };
+        }
+        if (totalSeconds <= 0) {
+          return { ok: false, message: '配速必须大于 0:00，请重新输入。' };
+        }
+        if (totalSeconds > MAX_PACE_SECONDS) {
+          return { ok: false, message: '配速需小于等于 10:00/公里。' };
+        }
+
+        return {
+          ok: true,
+          minutes,
+          seconds,
+          totalSeconds,
+          display: `${minutes}:${pad2(seconds)}`
+        };
+      }
+
+      /* ==========================================================
+         3. 界面更新
+         ========================================================== */
+
+      // 生成标准距离表格行，并在最后追加“总距离”行
+      function buildTable() {
+        const fragment = document.createDocumentFragment();
+
+        SPLIT_DISTANCES.forEach((split) => {
+          const row = document.createElement('tr');
+
+          const nameCell = document.createElement('th');
+          nameCell.scope = 'row';
+
+          const name = document.createElement('span');
+          name.className = 'split-name';
+          name.textContent = split.label;
+          nameCell.appendChild(name);
+
+          if (split.detail) {
+            const detail = document.createElement('span');
+            detail.className = 'split-detail';
+            detail.textContent = split.detail;
+            nameCell.appendChild(detail);
+          }
+
+          const timeCell = document.createElement('td');
+          timeCell.className = 'time-cell';
+          timeCell.textContent = '--:--';
+
+          row.append(nameCell, timeCell);
+          fragment.appendChild(row);
+          splitTimeCells.set(split.meters, timeCell);
+        });
+
+        // 最后一行固定为总距离与总用时，符合需求中的汇总展示
+        const totalRow = document.createElement('tr');
+        totalRow.className = 'total-row';
+
+        const totalNameCell = document.createElement('th');
+        totalNameCell.scope = 'row';
+
+        const totalName = document.createElement('span');
+        totalName.className = 'split-name';
+        totalName.textContent = '总距离';
+
+        totalDistanceCell = document.createElement('span');
+        totalDistanceCell.className = 'split-detail';
+        totalDistanceCell.textContent = '--';
+
+        totalNameCell.append(totalName, totalDistanceCell);
+
+        totalTimeCell = document.createElement('td');
+        totalTimeCell.className = 'time-cell';
+        totalTimeCell.textContent = '--:--';
+
+        totalRow.append(totalNameCell, totalTimeCell);
+        fragment.appendChild(totalRow);
+
+        elements.splitsBody.replaceChildren(fragment);
+      }
+
+      // 切换某个字段的校验样式与提示文案
+      function setFieldError(input, field, errorElement, message) {
+        const hasError = Boolean(message);
+        const wrap = input.closest('.input-wrap');
+
+        field.classList.toggle('has-error', hasError);
+        if (wrap) {
+          wrap.classList.toggle('has-error', hasError);
+        }
+        input.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+
+        // 仅在文案变化时写入，避免无意义的重复播报
+        if (errorElement.textContent !== (message || '')) {
+          errorElement.textContent = message || '';
+        }
+      }
+
+      // 高亮与当前配速匹配的快捷按钮
+      function updatePresetState(pace) {
+        const normalized = pace ? pace.display : '';
+
+        elements.presetButtons.forEach((button) => {
+          const isActive = button.dataset.pace === normalized;
+          button.classList.toggle('is-active', isActive);
+          button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+      }
+
+      /**
+       * 核心渲染函数：每次输入都重新解析两个字段并更新页面。
+       * 解析失败时只展示友好提示，不会中断其他可用部分的计算。
+       */
+      function render() {
+        const distance = parseDistance(elements.distance.value);
+        const pace = parsePace(elements.pace.value);
+
+        setFieldError(
+          elements.distance,
+          elements.distanceField,
+          elements.distanceError,
+          touched.distance && !distance.ok ? distance.message : ''
+        );
+        setFieldError(
+          elements.pace,
+          elements.paceField,
+          elements.paceError,
+          touched.pace && !pace.ok ? pace.message : ''
+        );
+
+        // 距离合法时更新总距离；配速合法时仍可独立预测各标准距离
+        if (distance.ok) {
+          elements.summaryDistance.textContent = formatDistanceSummary(distance.meters);
+          totalDistanceCell.textContent = formatMeters(distance.meters);
+        } else {
+          elements.summaryDistance.textContent = '—';
+          totalDistanceCell.textContent = '—';
+        }
+
+        if (pace.ok) {
+          elements.summaryPace.textContent = `${pace.display} / 公里`;
+        } else {
+          elements.summaryPace.textContent = '—';
+        }
+        updatePresetState(pace.ok ? pace : null);
+
+        // 分段预测只依赖配速：距离暂时不合法时也能给出有价值的参考
+        SPLIT_DISTANCES.forEach((split) => {
+          const cell = splitTimeCells.get(split.meters);
+          if (!cell) return;
+
+          if (!pace.ok) {
+            cell.textContent = '--:--';
+            return;
+          }
+
+          const splitSeconds = (split.meters / 1000) * pace.totalSeconds;
+          // 100/200/400 米保留 0.1 秒，其余距离四舍五入到整秒
+          const precision = needsTenthSecond(split.meters) ? 1 : 0;
+          cell.textContent = formatDuration(splitSeconds, precision);
+        });
+
+        // 总用时必须同时具备合法的距离与配速
+        if (distance.ok && pace.ok) {
+          const totalSeconds = (distance.meters / 1000) * pace.totalSeconds;
+          // 当总距离正好是 100/200/400 米时，与对应分段保持同样的精度
+          const totalPrecision = needsTenthSecond(distance.meters) ? 1 : 0;
+          const formattedTotal = formatDuration(totalSeconds, totalPrecision);
+          elements.totalTime.textContent = formattedTotal;
+          elements.totalTime.classList.remove('is-empty');
+          totalTimeCell.textContent = formattedTotal;
+        } else {
+          elements.totalTime.textContent = '--:--';
+          elements.totalTime.classList.add('is-empty');
+          totalTimeCell.textContent = '--:--';
+        }
+      }
+
+      /* ==========================================================
+         4. 事件绑定与初始化
+         ========================================================== */
+
+      // 实时计算：记录字段已被操作，随后更新校验与结果
+      elements.distance.addEventListener('input', () => {
+        touched.distance = true;
+        render();
+      });
+      elements.pace.addEventListener('input', () => {
+        touched.pace = true;
+        render();
+      });
+
+      // 失焦时也视为已操作；配速失焦后统一成“分:秒”，如 305 -> 3:05
+      elements.distance.addEventListener('blur', () => {
+        touched.distance = true;
+        render();
+      });
+      elements.pace.addEventListener('blur', () => {
+        touched.pace = true;
+        const pace = parsePace(elements.pace.value);
+        if (pace.ok) {
+          elements.pace.value = pace.display;
+        }
+        render();
+      });
+
+      // 手机键盘上的“完成”键：收起键盘并整理显示
+      [elements.distance, elements.pace].forEach((input) => {
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            input.blur();
+          }
+        });
+      });
+
+      // 快捷配速按钮
+      elements.presetButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+          touched.pace = true;
+          elements.pace.value = button.dataset.pace;
+          render();
+        });
+      });
+
+      // 先建表，再做首次渲染（输入框默认留空，不显示报错）
+      buildTable();
+      render();
+    })();
+  </script>
+</body>
+</html>
