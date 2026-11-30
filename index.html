@@ -3,9 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f6f1">
+  <meta name="theme-color" content="#0b3e2b">
   <meta name="description" content="根据距离与配速实时计算跑步总用时，并预测常用分段距离的完赛时间。">
   <meta name="application-name" content="Pacetimer">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pacetimer">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
   <title>Pacetimer</title>
 
   <style>
@@ -1262,6 +1269,20 @@
       buildTable();
       render();
     })();
+  </script>
+
+  <script>
+    // PWA：注册 Service Worker，提供离线缓存和“添加到主屏幕”能力。
+    // 使用相对路径，兼容 GitHub Pages 的 /pacetimer/ 子路径。
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./service-worker.js', { scope: './' })
+          .catch((error) => {
+            console.warn('Pacetimer Service Worker 注册失败：', error);
+          });
+      });
+    }
   </script>
 </body>
 </html>

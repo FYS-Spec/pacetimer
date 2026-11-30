@@ -20,6 +20,8 @@ Pacetimer 是一个移动端优先的跑步配速分段计算器。输入距离�
   - 配速上限为 `10:00/公里`
 - 配速快捷选择按钮
 - 移动端优先布局，适合手机屏幕使用
+- 支持 PWA 安装，可添加到 Android 主屏幕
+- 通过 Service Worker 缓存应用外壳，断网时仍可使用
 - 页面完全离线可用，不请求任何外部资源
 
 ## 技术栈
@@ -34,15 +36,22 @@ Pacetimer 是一个移动端优先的跑步配速分段计算器。输入距离�
 ```text
 .
 ├── index.html                 # 单页应用源码
+├── manifest.json              # PWA 清单
+├── service-worker.js          # 离线缓存与请求拦截
+├── icons/
+│   ├── icon-192.png           # PWA 图标 192x192
+│   ├── icon-512.png           # PWA 图标 512x512
+│   ├── apple-touch-icon.png   # iOS 主屏幕图标
+│   └── favicon-32.png         # 浏览器标签图标
 ├── README.md                  # 项目说明
 └── Pacetimer-1.1-test.apk     # Android 测试安装包
 ```
 
 ## 本地运行
 
-直接用浏览器打开 `index.html` 即可。
+直接用浏览器打开 `index.html` 可以正常使用计算功能，但 `file://` 环境下浏览器不会注册 Service Worker，因此无法测试 PWA 安装和离线能力。
 
-也可以启动一个本地静态服务器：
+要完整测试 PWA，请启动本地静态服务器：
 
 ```bash
 python -m http.server 8080
@@ -53,6 +62,8 @@ python -m http.server 8080
 ```text
 http://localhost:8080
 ```
+
+`localhost` 被视为安全上下文，可以正常注册 Service Worker。
 
 ## 输入规则
 
@@ -95,17 +106,53 @@ Settings → Pages
 - Branch: `main`
 - Folder: `/ (root)`
 
-保存后即可通过 GitHub Pages 访问 `index.html`。
+保存后即可通过以下地址访问：
 
-## 当前说明
+```text
+https://fys-spec.github.io/pacetimer/
+```
 
-当前仓库只包含单文件网页和测试 APK，尚未包含以下 PWA 资源：
+GitHub Pages 的 HTTPS 环境满足 PWA 的安装要求。
 
-- `manifest.json`
-- `service-worker.js`
-- 独立 favicon / 应用图标文件
+## 安装为 PWA
 
-因此网页可以正常使用，但暂不支持完整的 PWA 安装与离线缓存。后续可以补充这些文件以启用 PWA 能力。
+部署完成后，在 Android Chrome 中打开应用：
+
+```text
+https://fys-spec.github.io/pacetimer/
+```
+
+等待页面首次加载完成，然后刷新一次，让 Service Worker 接管页面。之后可以通过 Chrome 菜单选择“安装应用”或“添加到主屏幕”。
+
+安装后应用会以 standalone 模式打开，并在断网时从本地缓存加载。
+
+## PWA 文件说明
+
+- `manifest.json`：定义应用名称、启动地址、显示模式与图标
+- `service-worker.js`：预缓存应用外壳，并在页面导航时优先请求网络、失败时回退到缓存
+- `icons/`：PWA、Android 主屏幕、iOS 主屏幕和浏览器标签图标
+
+### 更新缓存
+
+如果修改了 `index.html` 或图标，需要同时修改 `service-worker.js` 中的：
+
+```js
+const CACHE_NAME = 'pacetimer-shell-v1';
+```
+
+例如改为 `pacetimer-shell-v2`。这会触发旧缓存清理，确保用户获取到新版本。
+
+## 重新推送到 GitHub
+
+修改文件后，在项目根目录依次执行：
+
+```bash
+git add index.html manifest.json service-worker.js icons README.md
+git commit -m "feat: add complete PWA support"
+git push
+```
+
+GitHub Pages 会自动重新构建，通常需要等待 1–3 分钟。
 
 ## 计算说明
 
